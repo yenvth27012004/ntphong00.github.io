@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+  <title>Playback Speed Evaluation</title>
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #000000;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      touch-action: none; /* Prevents default browser scrolling on mobile */
+    }
+
+    /* --- Main Video Container --- */
+    #shorts-container {
+      /* Default PC Style: 9:16 aspect ratio centered */
+      height: 100dvh;
+      width: calc(100dvh * 9 / 16);
+      max-width: 100vw;
+      overflow: hidden;
+      position: fixed;
+      background: #000000;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 32px rgba(0,0,0,0.5);
+      z-index: 9999;
+      border-radius: 16px;
+    }
+
+    /* --- Smartphone / Mobile Optimization --- */
+    @media (max-width: 768px) {
+      #shorts-container {
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        border-radius: 0;
+        box-shadow: none;
+      }
+    }
+
+    /* --- Video Item --- */
+    .short {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+      visibility: hidden; /* shown by JS only when the clip starts */
+    }
+
+    .short video {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Video stage -->
+  <div id="shorts-container" style="display:none;"></div>
+
+  <!-- Start page -->
+  <div id="start-page" style="position:fixed;inset:0;width:100vw;height:100dvh;background:#000;display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:10000;overflow:auto;">
+    <h1 style="color:#fff;margin-bottom:32px;">Main Evaluation</h1>
+    <div style="color:#fff;font-size:1.1rem;max-width:90vw;margin-bottom:32px;line-height:1.7;text-align:left;">
+      Please input your name, age, and experience with short video services.<br>
+      Then, click the "START" button to start the main evaluation.<br>
+      The test has 2 sessions. After each video ends, a rating form appears immediately.<br>
+      Some videos may play faster than normal for a moment. Please rate your overall viewing experience of each video.<br>
+      <br>
+    </div>
+    <label style="color:#fff;font-size:1.2rem;margin-bottom:8px;" for="name-input">Your Name:</label>
+    <input id="name-input" type="text" required style="font-size:1.2rem;padding:8px 12px;border-radius:8px;border:none;margin-bottom:20px;width:200px;">
+
+    <label style="color:#fff;font-size:1.2rem;margin-bottom:8px;" for="age-input">Your Age:</label>
+    <input id="age-input" type="number" min="1" max="120" required style="font-size:1.2rem;padding:8px 12px;border-radius:8px;border:none;margin-bottom:20px;width:200px;">
+    <label style="color:#fff;font-size:1.2rem;margin-bottom:8px;" for="exp-input">Experience with short video services (years):</label>
+    <input id="exp-input" type="number" min="0" max="50" step="0.1" required style="font-size:1.2rem;padding:8px 12px;border-radius:8px;border:none;margin-bottom:32px;width:200px;">
+    <label style="color:#fff;font-size:1.2rem;margin-bottom:8px;" for="device-input">Device name:</label>
+    <input id="device-input" type="text" required style="font-size:1.2rem;padding:8px 12px;border-radius:8px;border:none;margin-bottom:32px;width:200px;">
+    <!-- Shown only if some video file could not be preloaded (wrong path / missing file) -->
+    <div id="load-warning" style="display:none;color:#ff6b6b;font-size:0.9rem;max-width:90vw;margin-bottom:16px;text-align:center;word-break:break-all;"></div>
+    <button id="start-btn" style="font-size:2rem;padding:16px 48px;border-radius:12px;border:none;background:#ff0000;color:#fff;cursor:pointer;">Start</button>
+  </div>
+
+  <!-- Finish page -->
+  <div id="finish-page" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:#000;z-index:20001;flex-direction:column;justify-content:center;align-items:center;">
+    <h1 style="color:#fff;margin-bottom:32px;">Thank you for participating!</h1>
+    <p style="color:#fff;font-size:1.2rem;margin-bottom:32px;">You have finished watching all videos.</p>
+    <button id="download-log-btn-finish" style="font-size:1.2rem;padding:12px 32px;border-radius:8px;border:none;background:#222;color:#fff;cursor:pointer;">Download Log</button>
+    <div style="margin-top:32px;color:#fff;font-size:1.1rem;text-align:center;">
+      Please upload your downloaded log file to:<br>
+      <a href="https://drive.google.com/drive/folders/1zjsYvar1mtPHSSLkmkLd86HrTPxi_x91" target="_blank" style="color:#4af;text-decoration:underline;">
+        https://drive.google.com/drive/folders/1zjsYvar1mtPHSSLkmkLd86HrTPxi_x91
+      </a>
+    </div>
+  </div>
+
+  <!-- Rest period screen (between the 2 big sessions) -->
+  <div id="rest-page" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:#000;z-index:30000;flex-direction:column;justify-content:center;align-items:center;">
+    <h1 style="color:#fff;margin-bottom:32px;">Rest Period</h1>
+    <p id="rest-msg" style="color:#fff;font-size:1.5rem;text-align:center;"></p>
+    <div id="rest-timer" style="color:#fff;font-size:2rem;margin-top:24px;"></div>
+    <button id="resume-btn" style="display:none;margin-top:32px;font-size:1.5rem;padding:16px 48px;border-radius:12px;border:none;background:#ff0000;color:#fff;cursor:pointer;">Resume</button>
+  </div>
+
+  <!-- Score / rating page (shown right after EVERY video) -->
+  <div id="score-page" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:#000;z-index:20002;flex-direction:column;justify-content:center;align-items:center;">
+    <h1 style="color:#fff;margin-bottom:32px;text-align:center;">Voting</h1>
+
+    <div id="progress-bar-container" style="width:60vw;max-width:400px;height:24px;background:#222;border-radius:12px;overflow:hidden;margin-bottom:8px;">
+      <div id="progress-bar" style="height:100%;width:0%;background:#ff0000;transition:width 0.4s;"></div>
+    </div>
+    <div id="progress-text" style="color:#fff;font-size:1.1rem;margin-bottom:16px;text-align:center;">
+    </div>
+    <p style="color:#fff;font-size:1.2rem;margin-bottom:24px;text-align:center;">
+      Please rate the last test sample:
+    </p>
+    <form id="score-form" style="color:#fff;font-size:1.2rem;display:flex;flex-direction:column;align-items:center;">
+      <label><input type="radio" name="acr" value="5" required> 5: Excellent </label>
+      <label><input type="radio" name="acr" value="4"> 4: Good</label>
+      <label><input type="radio" name="acr" value="3"> 3: Fair</label>
+      <label><input type="radio" name="acr" value="2"> 2: Poor</label>
+      <label><input type="radio" name="acr" value="1"> 1: Bad</label>
+      <button id="next-btn" type="submit" style="margin-top:24px;font-size:1.2rem;padding:12px 32px;border-radius:8px;border:none;background:#ce0909;color:#fff;cursor:pointer;">Next Test</button>
+    </form>
+  </div>
+
+  <script>
+
+    // 12 videos. Numbers = regular videos (0-indexed; file name = ID+1). Strings = AI videos (file name = the string itself).
+    // Session 1 = first 6 (regular), session 2 = last 6 (AI).
+    const VIDEO_IDS = [90, 111, 114, 112, 93, 154,                                   // -> files 91, 112, 115, 113, 94, 155
+                       "animal_AI", "baby_AI", "dance_AI", "mama_AI", "mt_AI", "story_AI"];
+    const VIDEOS_PER_SESSION = 6;
+    // Tag written into the log and into the log file name, so the logs of the different links can be told apart.
+    const VIDEO_SET = "fast_speed_12videos";
+
+    // Each source video is exactly 10 s: [0-3s] normal | [3-7s] speed-modified | [7-10s] normal
+    const CLIP_DURATION = 10;
+    const HEAD_END      = 3;   // end of the first normal part (s of source time)
+    const TAIL_START    = 7;   // start of the last normal part (s of source time)
+
+    const BASE_RES = "720p";   // only used for the fallback file path and for the log
+    const BASE_PATH = "./video_resolution/720p/";
+
+    // The only factor tested in the 4 s middle part
+    const PLAYBACK_SPEEDS = [1.0, 1.25, 1.5, 1.75, 2.0];
+
+    // Speed clips are PRE-RENDERED as ONE file each (3 s normal | 4 s of source played at <speed> | 3 s normal),
+    // so the browser never changes playbackRate mid-clip. Create them with make_speed_videos.py.
+    // Files: SPEED_PATH + name + "_P" + speed + ".mp4"   e.g. ./video_resolution/speed/91_P1.25.mp4, ./video_resolution/speed/animal_AI_P2.mp4
+    // If a file is missing, the page falls back to the playbackRate method for that clip (and logs it).
+    const USE_BAKED_SPEED = true;
+    const SPEED_PATH = "./video_resolution/speed/";
+
+    // Rest between the 2 big sessions (seconds)
+    const REST_SECONDS = 30;
+
+    // Block every way a participant could interact with the playing clip (keys, context menu, double-tap, touch gestures)
+    (function lockInteraction() {
+      const stop = e => { if (e.target && e.target.closest && e.target.closest('input, textarea, button, select, label, form')) return; e.preventDefault(); };
+      document.addEventListener('keydown', e => {
+        if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; // typing in the start form still works
+        if ([' ', 'Spacebar', 'k', 'K', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'j', 'l', 'm', 'f', 'Home', 'End', 'MediaPlayPause'].includes(e.key)) e.preventDefault();
+      }, true);
+      document.addEventListener('contextmenu', stop);
+      document.addEventListener('dblclick', stop);
+      document.addEventListener('gesturestart', stop);
+      document.addEventListener('touchmove', e => { if (shortsContainer && shortsContainer.style.display !== 'none') e.preventDefault(); }, { passive: false });
+    })();
+
+    // OS-level media controls (notification shade, lock screen, Bluetooth earbuds, keyboard media keys) must do nothing
+    try {
+      if ('mediaSession' in navigator) {
+        ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack']
+          .forEach(a => { try { navigator.mediaSession.setActionHandler(a, () => {}); } catch (e) {} });
+      }
+    } catch (e) {}
+
+    // File base name of a video: numeric id -> id+1 ; string id -> as is
+    function vname(videoId) {
+      return (typeof videoId === 'number') ? String(videoId + 1) : videoId;
+    }
+
+    function buildConditions() {
+      const c = [];
+      PLAYBACK_SPEEDS.forEach(p => c.push({ id: `P_${p}x`, type: 'speed', res: BASE_RES, speed: p, stall: 0, startDelay: 0, loss: null }));
+      return c;
+    }
+
+    function shuffleArray(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    // Builds the ordered clip list of ONE big session:
+    //  - the videos rotate in a FIXED order (A,B,C,...,A,B,C,...) -> the same video is never played back-to-back
+    //  - the condition of each video is shuffled independently (each video gets all 5 speeds once)
+    //  - two consecutive clips never share the same condition either
+    function buildSessionPlan(videoIds) {
+      const conds = buildConditions();
+      const n = conds.length;
+      let seq = [];
+      for (let attempt = 0; attempt < 100000; attempt++) {
+        const perVideo = videoIds.map(() => shuffleArray(conds));
+        seq = [];
+        for (let r = 0; r < n; r++) {
+          for (let v = 0; v < videoIds.length; v++) {
+            seq.push({ videoId: videoIds[v], cond: perVideo[v][r] });
+          }
+        }
+        let ok = true;
+        for (let i = 1; i < seq.length; i++) {
+          if (seq[i].videoId === seq[i - 1].videoId || seq[i].cond.id === seq[i - 1].cond.id) { ok = false; break; }
+        }
+        if (ok) break;
+      }
+      return seq;
+    }
+
+    // SINGLE SOURCE OF TRUTH for the whole experiment: 2 big sessions x (6 videos x 5 speeds)
+    const SESSIONS = [];
+    for (let s = 0; s * VIDEOS_PER_SESSION < VIDEO_IDS.length; s++) {
+      SESSIONS.push(VIDEO_IDS.slice(s * VIDEOS_PER_SESSION, (s + 1) * VIDEOS_PER_SESSION));
+    }
+    const NUM_SESSIONS = SESSIONS.length;
+
+    const plan = [];
+    SESSIONS.forEach((ids, s) => {
+      buildSessionPlan(ids).forEach((c, i) => {
+        plan.push({ session: s, indexInSession: i, videoId: c.videoId, cond: c.cond });
+      });
+    });
+    const TOTAL_CLIPS = plan.length;
+    const CLIPS_PER_SESSION = TOTAL_CLIPS / NUM_SESSIONS;
+
+    console.log("Experiment plan:", plan.map((c, i) => `${i + 1}: S${c.session + 1} video=${vname(c.videoId)} ${c.cond.id}`));
+
+    // Expected watch time of a clip (s): 10 s source, middle 4 s scaled by 1/speed
+    function plannedDuration(cond) {
+      const mid = TAIL_START - HEAD_END;
+      return CLIP_DURATION - mid + mid / cond.speed;
+    }
+
+    // --- Logging utility ---
+    const logBuffer = [];
+    function logAndBuffer(...args) {
+      logBuffer.push(args.map(String).join(' '));
+      console.log(...args);
+    }
+
+    const startPage = document.getElementById('start-page');
+    const shortsContainer = document.getElementById('shorts-container');
+    const finishPage = document.getElementById('finish-page');
+    const restPage = document.getElementById('rest-page');
+    const scorePage = document.getElementById('score-page');
+    const scoreForm = document.getElementById('score-form');
+    const nextBtn = document.getElementById('next-btn');
+    const downloadLogBtnFinish = document.getElementById('download-log-btn-finish');
+
+    let userName = "";
+    let globalIndex = 0;          // index in `plan` of the clip being played / rated
+    let preparedPromise = null;   // promise of the prepared (preloaded) clip for `globalIndex`
+    let lastStats = null;         // stats of the clip that was just watched
+
+    const blobCache = {};
+    const failedSrcs = new Set();
+    function videoSrc(videoId) {
+      return `${BASE_PATH}${vname(videoId)}.mp4`;
+    }
+    function speedSrc(videoId, speed) {
+      return `${SPEED_PATH}${vname(videoId)}_P${speed}.mp4`;   // 1.0 -> "1", 2.0 -> "2" (matches make_speed_videos.py)
+    }
+    function fetchBlob(src) {
+      if (!blobCache[src]) {
+        blobCache[src] = fetch(src)
+          .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.blob(); })
+          .then(blob => { console.log('Loaded:', src); return URL.createObjectURL(blob); })
+          .catch(() => { console.error('Error loading video:', src); failedSrcs.add(src); return src; }); // fall back to original URL
+      }
+      return blobCache[src];
+    }
+    function preloadSession(s) {
+      const tasks = [];
+      SESSIONS[s].forEach(id => {
+        if (USE_BAKED_SPEED) PLAYBACK_SPEEDS.forEach(sp => tasks.push(fetchBlob(speedSrc(id, sp))));
+        else tasks.push(fetchBlob(videoSrc(id)));
+      });
+      return Promise.all(tasks);
+    }
+
+    function waitReady(video) {
+      return new Promise(resolve => {
+        if (video.readyState >= 3) return resolve();
+        const done = () => {
+          video.removeEventListener('canplaythrough', done);
+          video.removeEventListener('error', done);
+          resolve();
+        };
+        video.addEventListener('canplaythrough', done);
+        video.addEventListener('error', done);
+        setTimeout(done, 8000); // never block the experiment forever
+      });
+    }
+
+    function makeVideo(url) {
+      const v = document.createElement('video');
+      v.src = url;
+      // Locked-down player: no audio, no controls, no seeking / pausing / PiP / casting by the participant
+      v.muted = true;
+      v.defaultMuted = true;
+      v.volume = 0;
+      v.controls = false;
+      v.removeAttribute('controls');
+      v.disablePictureInPicture = true;
+      v.disableRemotePlayback = true;
+      v.setAttribute('controlsList', 'nodownload nofullscreen noremoteplayback noplaybackrate');
+      v.style.pointerEvents = 'none';
+      v.playsInline = true;
+      v.setAttribute('playsinline', '');
+      v.preload = 'auto';
+      v.load();
+      return v;
+    }
+
+    // Builds the DOM for one clip (hidden) and waits until it can play through.
+    async function prepareClip(clip) {
+      const cond = clip.cond;
+      let bakedSpeed = USE_BAKED_SPEED;
+      let baseUrl;
+      if (bakedSpeed) {
+        const ss = speedSrc(clip.videoId, cond.speed);
+        baseUrl = await fetchBlob(ss);
+        if (failedSrcs.has(ss)) {           // baked file missing -> old playbackRate method on the original 10 s video
+          bakedSpeed = false;
+          baseUrl = await fetchBlob(videoSrc(clip.videoId));
+        }
+      } else {
+        baseUrl = await fetchBlob(videoSrc(clip.videoId));
+      }
+      clip.method = bakedSpeed ? 'baked-speed-file' : (cond.speed !== 1 ? 'RATE-FALLBACK' : 'single-file');
+
+      const el = document.createElement('div');
+      el.className = 'short';
+      const base = makeVideo(baseUrl);
+      el.appendChild(base);
+      shortsContainer.appendChild(el);
+
+      await waitReady(base);
+      try { base.currentTime = 0; } catch (e) {}
+      return { el, base, clip, bakedSpeed };
+    }
+
+    function runClip(p) {
+      return new Promise(resolve => {
+        const { el, base, clip } = p;
+        const cond = clip.cond;
+        const effSpeed = p.bakedSpeed ? 1 : cond.speed;   // baked file already contains the speed change -> play it at 1x all the time
+        let phase = 0;                                   // 0 = head, 1 = middle, 2 = tail
+        let raf = null;
+        let finished = false;
+        const startWall = performance.now();
+        let lastGoodTime = 0;      // last playback position that was reached by normal playback
+        let reverting = false;
+
+        const safePlay = v => {
+          const pr = v.play();
+          if (pr && pr.catch) pr.catch(() => { v.muted = true; v.play(); });
+        };
+
+        // Guards: the participant (or the OS) must not be able to pause, seek or change the speed.
+        base.addEventListener('pause', () => {
+          if (!finished && !base.ended && el.style.visibility === 'visible') safePlay(base);
+        });
+        base.addEventListener('seeking', () => {
+          if (reverting || finished) return;
+          if (Math.abs(base.currentTime - lastGoodTime) > 0.3) {   // jumped -> put it back
+            reverting = true;
+            base.currentTime = lastGoodTime;
+            setTimeout(() => { reverting = false; }, 100);
+          }
+        });
+
+        function finish() {
+          if (finished) return;
+          finished = true;
+          cancelAnimationFrame(raf);
+          base.pause();
+          resolve({
+            watchSec: (performance.now() - startWall) / 1000,
+            stallSec: 0,
+            startDelaySec: 0,
+            endTime: base.currentTime
+          });
+        }
+
+        function tick() {
+          if (finished) return;
+          const t = base.currentTime;
+
+          const endT = p.bakedSpeed ? ((isFinite(base.duration) ? base.duration : CLIP_DURATION) - 0.03) : (CLIP_DURATION - 0.03);
+          if (base.ended || t >= endT) return finish();
+          if (!base.seeking && !reverting) lastGoodTime = t;
+
+          // Fallback only (no baked file): keep the speed exactly as designed (1x outside the middle 4 s, cond.speed inside it).
+          // With a baked file effSpeed is 1, so the rate never changes.
+          if (!p.bakedSpeed) {
+            if (phase === 0 && t >= HEAD_END) phase = 1;
+            if (phase === 1 && t >= TAIL_START) phase = 2;
+          }
+          const wantRate = (phase === 1) ? effSpeed : 1;
+          if (base.playbackRate !== wantRate) base.playbackRate = wantRate;
+
+          raf = requestAnimationFrame(tick);
+        }
+
+        // Reveal the clip and start playing it
+        el.style.visibility = 'visible';
+        base.playbackRate = 1;
+        safePlay(base);
+        raf = requestAnimationFrame(tick);
+      });
+    }
+
+    function disposeClip(p) {
+      try {
+        p.base.pause(); p.base.removeAttribute('src'); p.base.load();
+      } catch (e) {}
+      p.el.remove();
+    }
+
+    async function playCurrent() {
+      const clip = plan[globalIndex];
+      const p = await preparedPromise;
+
+      startPage.style.display = 'none';
+      restPage.style.display = 'none';
+      scorePage.style.display = 'none';
+      finishPage.style.display = 'none';
+      shortsContainer.style.display = '';
+
+      logAndBuffer(`--- Session ${clip.session + 1}/${NUM_SESSIONS} | Video ${clip.indexInSession + 1}/${CLIPS_PER_SESSION} | Video ID ${clip.videoId} | Condition ${clip.cond.id} ---`);
+      console.log('Playing:', clip.cond);
+
+      lastStats = await runClip(p);
+      disposeClip(p);
+      showScorePage();
+    }
+
+    function showScorePage() {
+      const clip = plan[globalIndex];
+      shortsContainer.style.display = 'none';
+      scorePage.style.display = 'flex';
+
+      scorePage.querySelector('h1').innerHTML =
+        `Video Quality Evaluation (Session ${clip.session + 1} / ${NUM_SESSIONS})`;
+      const percent = Math.round(((globalIndex + 1) / TOTAL_CLIPS) * 100);
+      document.getElementById('progress-bar').style.width = percent + '%';
+      document.getElementById('progress-text').innerHTML =
+        `Video ${clip.indexInSession + 1} / ${CLIPS_PER_SESSION} &nbsp;|&nbsp; Total ${globalIndex + 1} / ${TOTAL_CLIPS}`;
+
+      // Prepare the next clip while the participant is voting (no playback is disturbed).
+      const nextIdx = globalIndex + 1;
+      if (nextIdx < TOTAL_CLIPS) {
+        nextBtn.disabled = true;
+        nextBtn.style.opacity = '0.5';
+        preparedPromise = prepareClip(plan[nextIdx]);
+        preparedPromise.then(() => {
+          nextBtn.disabled = false;
+          nextBtn.style.opacity = '1';
+        });
+      } else {
+        nextBtn.disabled = false;
+        nextBtn.style.opacity = '1';
+      }
+    }
+
+    // --- Rest period logic (between big sessions) ---
+    function showRestPage(finishedSession, readyPromise, callback) {
+      const resumeBtn = document.getElementById('resume-btn');
+      const timerDiv = document.getElementById('rest-timer');
+      const label = (REST_SECONDS % 60 === 0) ? `${REST_SECONDS / 60}-minute` : `${REST_SECONDS}-second`;
+      document.getElementById('rest-msg').innerHTML =
+        `Session ${finishedSession + 1}/${NUM_SESSIONS} completed.<br>Please take a ${label} break.<br>After the break, press the resume button below to continue.`;
+      restPage.style.display = 'flex';
+      resumeBtn.style.display = 'none';
+      let seconds = REST_SECONDS;
+      timerDiv.textContent = `Time left: ${seconds}s`;
+      const interval = setInterval(async () => {
+        seconds--;
+        timerDiv.textContent = `Time left: ${Math.max(seconds, 0)}s`;
+        if (seconds <= 0) {
+          clearInterval(interval);
+          await readyPromise; // make sure the next session's first clip is loaded
+          resumeBtn.style.display = 'block';
+          resumeBtn.onclick = function () {
+            restPage.style.display = 'none';
+            resumeBtn.style.display = 'none';
+            if (callback) callback();
+          };
+        }
+      }, 1000);
+    }
+
+    // --- Score page submit handler ---
+    scoreForm.onsubmit = function (e) {
+      e.preventDefault();
+      if (nextBtn.disabled) return;
+      const acr = scoreForm.elements['acr'].value;
+      const clip = plan[globalIndex];
+      const cond = clip.cond;
+
+      // Everything needed for analysis is written explicitly (no need to infer from position).
+      // Same line format as the previous test so the existing parsing scripts keep working.
+      logAndBuffer(`Session: ${clip.session + 1}/${NUM_SESSIONS}`);
+      logAndBuffer(`Video Order In Session: ${clip.indexInSession + 1}/${CLIPS_PER_SESSION}`);
+      logAndBuffer(`Global Order: ${globalIndex + 1}/${TOTAL_CLIPS}`);
+      logAndBuffer(`Video ID: ${clip.videoId}`);
+      logAndBuffer(`Video File: ${vname(clip.videoId)}`);
+      logAndBuffer(`Condition: ${cond.id}`);
+      logAndBuffer(`Condition Type: ${cond.type}`);
+      logAndBuffer(`Middle Resolution: ${cond.res}`);
+      logAndBuffer(`Middle Playback Speed: ${cond.speed}x`);
+      logAndBuffer(`Stall Time: ${cond.stall}s`);
+      logAndBuffer(`Startup Delay: ${cond.startDelay}s`);
+      logAndBuffer(`Playback Method: ${clip.method || 'unknown'}`);
+      logAndBuffer(`Packet Loss Level: none`);
+      logAndBuffer(`Planned Watch Time: ${plannedDuration(cond).toFixed(2)}s`);
+      if (lastStats) {
+        logAndBuffer(`Actual Watch Time: ${lastStats.watchSec.toFixed(2)}s`);
+        logAndBuffer(`Actual Stall Time: ${lastStats.stallSec.toFixed(2)}s`);
+        logAndBuffer(`Actual Startup Delay: ${lastStats.startDelaySec.toFixed(2)}s`);
+      }
+      logAndBuffer(`ACR Score: ${acr}`);
+
+      const finishedClip = clip;
+      globalIndex++;
+      scoreForm.reset();
+
+      if (globalIndex >= TOTAL_CLIPS) {
+        scorePage.style.display = 'none';
+        finishPage.style.display = 'flex';
+        return;
+      }
+
+      const sessionChanged = plan[globalIndex].session !== finishedClip.session;
+      if (sessionChanged) {
+        scorePage.style.display = 'none';
+        showRestPage(finishedClip.session, preparedPromise, () => { playCurrent(); });
+      } else {
+        playCurrent();
+      }
+    };
+
+    // --- Start button ---
+    const startBtn = document.getElementById('start-btn');
+    startBtn.disabled = true;
+    startBtn.style.opacity = '0.5';
+
+    function showLoadWarning() {
+      if (failedSrcs.size > 0) {
+        const w = document.getElementById('load-warning');
+        w.style.display = 'block';
+        w.innerHTML = 'Warning: could not preload ' + failedSrcs.size + ' file(s):<br>' + Array.from(failedSrcs).join('<br>');
+      }
+    }
+
+    // Preload session 1 before the participant can press Start, then session 2 in the background.
+    preloadSession(0).then(() => {
+      startBtn.disabled = false;
+      startBtn.style.opacity = '1';
+      showLoadWarning();   // not blocking (so local testing still works), but visible so a wrong path / missing file is noticed
+      if (NUM_SESSIONS > 1) {
+        preloadSession(1).then(() => {
+          if (failedSrcs.size > 0) {
+            logAndBuffer('WARNING: could not preload: ' + Array.from(failedSrcs).join(', '));
+            showLoadWarning();
+          }
+        });
+      }
+    });
+
+    startBtn.onclick = function () {
+      const name = document.getElementById('name-input').value.trim();
+      const age = document.getElementById('age-input').value.trim();
+      const exp = document.getElementById('exp-input').value.trim();
+      const device = document.getElementById('device-input').value.trim();
+
+      if (!name || !age || !exp || !device) {
+        alert('Please input your name, age, experience, and device name before starting.');
+        return;
+      }
+
+      userName = name || "user";
+      logAndBuffer('User Name:', name);
+      logAndBuffer('User Age:', age);
+      logAndBuffer('Experience (years):', exp);
+      logAndBuffer('Device Name:', device);
+      logAndBuffer('Video Set:', VIDEO_SET);
+      plan.forEach((c, i) => {
+        logAndBuffer(`PLAN ${i + 1}: S${c.session + 1} #${c.indexInSession + 1} video=${c.videoId} cond=${c.cond.id}`);
+      });
+
+      startBtn.disabled = true;
+      startBtn.style.opacity = '0.5';
+      globalIndex = 0;
+      preparedPromise = prepareClip(plan[0]);
+      playCurrent();
+    };
+
+    // --- Download log ---
+    downloadLogBtnFinish.onclick = function () {
+      const safeName = userName.replace(/[^a-zA-Z0-9_\-]/g, "_");
+      const now = new Date();
+      const pad = n => n.toString().padStart(2, '0');
+      const dateStr = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const blob = new Blob([logBuffer.join('\n')], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `log_speed_${VIDEO_SET}_${safeName}_${dateStr}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+  </script>
+</body>
+</html>
